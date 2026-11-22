@@ -1,0 +1,15 @@
+.venv/
+.env
+/models/
+/checkpoints/
+/results/
+/logs/
+.ipynb_checkpoints/
+/colab/output/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+/build/
+/dist/
