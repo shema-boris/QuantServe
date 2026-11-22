@@ -103,7 +103,7 @@ Colab operator checklist:
 4. Probe http://127.0.0.1:8001/health and /v1/models; make an actual chat-completion request.
 5. Start gateway on port 8000 with BACKEND_BASE_URL=http://127.0.0.1:8001; send /v1/generate to gateway, compare backend output and contract.
 6. Record GPU name, device memory, CUDA, torch/vLLM versions, code commit and model revision. Save smoke output outside Git.
-Gate 04: [ ] Real FP16 response direct from vLLM and via gateway on Colab; server starts without blocking the notebook; process cleaned up; metadata captured.
+Gate 04: [x] Real FP16 response direct from vLLM and via gateway on Colab; server starts without blocking the notebook; process cleaned up; metadata captured.
 Step 05 — Colab: custom GPTQ W4A16 checkpoint
 Ask Codex:
 Implement Step 05 only. Create configs/gptq.yaml and src/quantserve/gpu/quantize.py CLI. Use LLM Compressor's supported oneshot GPTQ flow and GPTQModifier(targets="Linear", scheme="W4A16", ignore=["lm_head"]) or the equivalent API in our verified pinned release. Use 128 fixed-seed calibration samples and 512-token context initially, applying Qwen's chat template; keep validation/evaluation samples distinct. Implement checkpoint output directory validation, metadata manifest, resumption/overwrite safeguards, and clear out-of-memory failure guidance. Add lightweight config/CLI tests locally, no actual quantization in CI. The Colab notebook only calls the script. After quantization, the operator must start the actual new checkpoint in vLLM and smoke-test it via /v1/chat/completions. Do not mark done just because files were saved.
