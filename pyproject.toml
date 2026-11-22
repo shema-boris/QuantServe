@@ -17,6 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cpu = ["huggingface-hub"]
 dev = [
     "pytest",
     "pytest-asyncio",

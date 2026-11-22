@@ -1,0 +1,58 @@
+name: quantserve
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    environment:
+      BACKEND_BASE_URL: http://llama-cpp:8080
+      BACKEND_MODEL: qwen2.5-0.5b-instruct-q4_k_m
+      BACKEND_READ_TIMEOUT: "120"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      llama-cpp:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=6).close()"
+      interval: 5s
+      timeout: 8s
+      retries: 12
+  llama-cpp:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:c2cf6c72d913b6c89a5f0929f2a866e6161e09e7dc187e0f3b0f21e923e26db3
+    command:
+      - --model
+      - /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+      - --alias
+      - qwen2.5-0.5b-instruct-q4_k_m
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8080"
+      - --threads
+      - "2"
+      - --ctx-size
+      - "2048"
+      - --parallel
+      - "1"
+      - --n-gpu-layers
+      - "0"
+    expose:
+      - "8080"
+    volumes:
+      - type: bind
+        source: ../models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        target: /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 15s

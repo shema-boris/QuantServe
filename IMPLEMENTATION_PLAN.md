@@ -73,7 +73,7 @@ curl -i http://127.0.0.1:8000/healthz
 curl -i http://127.0.0.1:8000/readyz
 Before a backend starts, expected /healthz=200 and /readyz=503. Implement meaningful low-cardinality request histograms/counters; metrics can be refined in Step 09.
 
-Gate 02: [ ] Request/response contract and negative-path tests pass; health/readiness semantics correct; no synchronous backend HTTP calls.
+Gate 02: [x] Request/response contract and negative-path tests pass; health/readiness semantics correct; no synchronous backend HTTP calls.
 Step 03 — Run real CPU inference with llama.cpp and Docker Compose
 Ask Codex:
 Implement Step 03 only. Add scripts/download_cpu_model.py using Hugging Face Hub to download the exact official Qwen/Qwen2.5-0.5B-Instruct-GGUF file qwen2.5-0.5b-instruct-q4_k_m.gguf to local git-ignored models/. Implement Dockerfile for FastAPI and docker/compose.yaml with gateway and ghcr.io/ggml-org/llama.cpp:server CPU container. Mount the GGUF read-only. Choose a valid tested llama-server command for the pinned image, exposing port 8080 inside Compose, binding host safely. Configure BACKEND_BASE_URL=http://llama-cpp:8080, match the actual backend model ID (query /v1/models if needed), and ensure startup waits for model load. Set conservative threads/context and enough time for CPU generation. Add scripts/smoke_test.py that calls /healthz, /readyz, and /v1/generate and prints model output; it MUST fail if model output is absent. Document downloads, RAM needs, commands, teardown, expected output, and how to diagnose slow startup. Do not introduce GPU quantization or Kubernetes yet. Run available build/compose tests; be honest if unavailable.
@@ -91,7 +91,7 @@ python scripts/smoke_test.py --url http://127.0.0.1:8000
 
 # cleanup:
 docker compose -f docker/compose.yaml down
-Gate 03: [ ] API actually returns generated text from llama.cpp (not a mock); no model weights in the gateway image; local image startup and teardown documented.
+Gate 03: [x] API actually returns generated text from llama.cpp (not a mock); no model weights in the gateway image; local image startup and teardown documented.
 Step 04 — Colab: real FP16 vLLM serving, thin notebook
 Ask Codex (in VS Code):
 Implement Step 04 only. Add src/quantserve/gpu/server.py with a reusable CLI to launch vllm serve using subprocess.Popen in the background. Pass model, served-model-name, dtype, host, port, context length and logs via validated args/config. Poll vLLM /health (or verified readiness endpoint) until ready, with timeout and clear process/log failure messages; always terminate the child process on cleanup. Add an opt-in --dry-run command builder test runnable without GPU. Add a thin Colab notebook that clones/updates repo, installs pinned compatible GPU deps as verified on Colab, runs the CLI, then calls a local API smoke test. Avoid long-running blocking shell cells. Keep all substantive logic in Python modules. Document that GPU installs and successful inference must be executed by me in Colab; do not claim they work merely from local tests.
