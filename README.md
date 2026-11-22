@@ -89,3 +89,39 @@ downloaded model remains in `models/`.
 ```bash
 docker compose -f docker/compose.yaml down
 ```
+
+## FP16 baseline on Colab
+
+Open `colab/01_baseline.ipynb` in a T4 or A100 runtime. Use a commit that
+contains Step 04 and an exact vLLM release chosen for that runtime's Python
+and CUDA driver. Follow the
+[vLLM NVIDIA install guide](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/)
+and inspect the installed release's `vllm serve --help`. The notebook uses a
+separate virtual environment and asks for the release number. GPU compatibility
+and inference still require a successful Colab run.
+
+The background smoke command starts vLLM on port 8001, waits for `/health`,
+checks the served model via `/v1/models`, and calls `/v1/chat/completions`.
+It then starts the gateway on port 8000 and requests `/v1/generate` with the
+same prompt and decoding parameters. Both services bind to loopback. Each
+run writes GPU, driver, Python, PyTorch, CUDA, vLLM, code and model revision
+metadata, server logs, and the two smoke responses to a unique Drive
+directory. A successful run writes `smoke.json` after both processes stop.
+Keep this evidence outside Git and report T4 and A100 runs separately.
+
+To run the smoke command directly from a Colab terminal or script, activate
+the Colab environment with vLLM installed, work from the repository root,
+and point it at a new output directory on the mounted Drive.
+
+```bash
+python -m quantserve.gpu.baseline --revision 989aa79 \
+  --output-dir "/content/drive/MyDrive/quantserve/baseline/$(date -u +%Y%m%dT%H%M%S)-$$"
+```
+
+The standalone launcher can print the vLLM command without importing vLLM
+or accessing a GPU. Omit `--dry-run` to serve until Ctrl+C or SIGTERM.
+
+```bash
+python -m quantserve.gpu.server --model Qwen/Qwen2.5-1.5B-Instruct \
+  --revision 989aa79 --dtype half --max-model-len 2048 --dry-run
+```
