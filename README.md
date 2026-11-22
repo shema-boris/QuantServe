@@ -160,7 +160,7 @@ below if your FP16 environment lives elsewhere.
 run_dir="/content/drive/MyDrive/quantserve/gptq/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 "$compressor_python" -m quantserve.gpu.quantize build --run-dir "$run_dir"
 serving_env=/content/quantserve-uv-venv
-PATH="$serving_env/bin:$PATH" "$serving_env/bin/python" \
+PYTHONPATH="$PWD/src" PATH="$serving_env/bin:$PATH" "$serving_env/bin/python" \
   -m quantserve.gpu.quantize smoke --run-dir "$run_dir"
 ```
 
