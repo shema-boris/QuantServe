@@ -180,3 +180,85 @@ of memory, stop other GPU jobs and record the error. Try A100 or use a
 separate run directory with a reduced calibration context or sample count,
 and record the altered settings. The compressor version and GPU reload
 remain candidates until the Colab build and smoke pass.
+
+## Paired GPU benchmarks
+
+Use a T4 or A100 Colab GPU, a Drive-mounted results directory, a GPTQ
+checkpoint that passed Step 05, and the vLLM environment from the FP16 run.
+Fetch and check out the commit containing Step 06. The runner reads the
+installed `vllm serve` and `vllm bench serve` help before launching and saves
+the help alongside the server logs.
+
+Run `colab/03_benchmark.ipynb`, or use these commands from the repository
+root in a Colab shell. The smoke run uses one paired configuration with
+100 requests per variant. The full run uses 200 requests, three repeats,
+and all configured input/output lengths and concurrency levels.
+
+```bash
+serving_env=/content/quantserve-uv-venv
+export PATH="$serving_env/bin:$PATH"
+export PYTHONPATH="$PWD/src"
+checkpoint=/content/drive/MyDrive/quantserve/gptq/YOUR_GPTQ_RUN_ID/checkpoint
+output=/content/drive/MyDrive/quantserve/benchmarks/qwen-paired-01
+
+python -m quantserve.gpu.bench --mode smoke --checkpoint "$checkpoint" --output "$output"
+python -m quantserve.gpu.bench --mode full --checkpoint "$checkpoint" --output "$output"
+```
+
+Substitute the exact verified checkpoint path if it differs. Run one campaign
+at a time on a dedicated Colab GPU. To resume after interruption, repeat
+the same command with `--resume`. It validates the saved campaign settings
+and checkpoint fingerprint, skips complete runs, and preserves incomplete
+attempts. Use a different campaign ID if the GPU, software, or config changes.
+The optional `--mode sweep` tests finite offered request rates at the middle
+profile and concurrency. Inspect achieved request throughput and client
+queue latency alongside the configured offered rate.
+
+Both variants use the pinned FP16 tokenizer, greedy decoding, identical
+per-repetition random prompt seeds, and disabled prefix caching. The runner
+restarts the server between variants and checks that GPU memory returns near
+the pre-server value. vLLM uses `ignore_eos` for a fixed output budget.
+Inspect the observed input/output token counts and `output_budget_met` before
+comparing results. Each attempt writes raw benchmark JSON, metadata, logs,
+and GPU memory samples directly to Drive under its GPU-specific path. The
+benchmark summaries include throughput, TTFT, TPOT, end-to-end P50/P95, and
+request counts. Finite-rate raw results also retain queue-inclusive latency.
+
+VRAM values measure whole-device used MiB. Idle loaded memory is one
+`nvidia-smi` reading after the separate warmup finishes. Peak is the maximum
+sample during the measured client invocation, which includes CLI startup
+and its preflight request. The sampler targets a 0.2-second interval plus
+query time. The saved offsets show actual timing. Peaks between samples can
+be missed, and vLLM's allocations include reserved KV-cache memory.
+Checkpoint bytes are recorded separately by the quantization workflow.
+
+### Gateway latency comparison
+
+Run this separately from the throughput matrix on the same GPU. Start one
+FP16 vLLM instance and one gateway in two Colab shell sessions. Use the same
+`PATH` and `PYTHONPATH` exports shown above in each session.
+
+```bash
+# Session 1
+vllm serve Qwen/Qwen2.5-1.5B-Instruct --revision 989aa79 --tokenizer-revision 989aa79 \
+  --served-model-name quantserve --dtype half --max-model-len 2048 \
+  --host 127.0.0.1 --port 8001 --disable-prefix-caching \
+  --generation-config vllm --disable-log-requests
+```
+
+```bash
+# Session 2
+BACKEND_BASE_URL=http://127.0.0.1:8001 BACKEND_MODEL=quantserve BACKEND_API_KEY= \
+  python -m uvicorn quantserve.api.main:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+# Session 3, after both endpoints are ready
+python -m quantserve.gpu.gateway_bench --pairs 30 \
+  --output "/content/drive/MyDrive/quantserve/benchmarks/gateway-$(date -u +%Y%m%dT%H%M%SZ)-$$.json"
+```
+
+The comparison alternates request order and records client-side end-to-end
+latencies and output token counts through each non-streaming route. It
+uses the same chat prompt and decoding settings for both paths. Stop both
+services after collecting results.

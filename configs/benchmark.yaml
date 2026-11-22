@@ -1,0 +1,12 @@
+model_revision: "989aa79"
+profiles:
+  - {input_tokens: 64, output_tokens: 32}
+  - {input_tokens: 128, output_tokens: 128}
+  - {input_tokens: 512, output_tokens: 256}
+concurrency: [1, 2, 4, 8]
+repetitions: 3
+smoke_requests: 100
+full_requests: 200
+warmup_requests: 8
+seed: 42
+request_rates: [2.0, 4.0]
