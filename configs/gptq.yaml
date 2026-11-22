@@ -1,0 +1,9 @@
+model: Qwen/Qwen2.5-1.5B-Instruct
+model_revision: "989aa79"
+dataset: HuggingFaceH4/ultrachat_200k
+dataset_revision: "8049631"
+dataset_split: train_sft
+calibration_pool: 2048
+num_calibration_samples: 128
+max_seq_length: 512
+seed: 42

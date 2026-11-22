@@ -125,3 +125,58 @@ or accessing a GPU. Omit `--dry-run` to serve until Ctrl+C or SIGTERM.
 python -m quantserve.gpu.server --model Qwen/Qwen2.5-1.5B-Instruct \
   --revision 989aa79 --dtype half --max-model-len 2048 --dry-run
 ```
+
+## Custom GPTQ W4A16 on Colab
+
+Use the same Qwen2.5-1.5B-Instruct revision and tokenizer as the FP16
+baseline. Step 05 calibrates on 128 fixed-seed examples drawn from the first
+2,048 rows of UltraChat `train_sft`, with Qwen's chat template and a
+512-token cap. Keep evaluation data separate from this calibration split.
+
+Check out the Step 05 code as `/content/quantserve`, mount Drive, and stop
+other GPU jobs. Keep the working FP16 vLLM environment for the reload. In a
+Colab shell, choose an exact candidate LLM Compressor version from the
+[upstream installation documentation](https://docs.vllm.ai/projects/llm-compressor/en/latest/).
+The compressor and serving environments are separate so a compressor install
+does not change the vLLM and PyTorch versions used for the FP16 comparison.
+
+```bash
+cd /content/quantserve
+read -r -p 'Exact LLM Compressor release: ' compressor_version
+python -m uv venv /content/quantserve-gptq-venv
+compressor_python=/content/quantserve-gptq-venv/bin/python
+python -m uv pip install --python "$compressor_python" --torch-backend=auto \
+  . "llmcompressor==$compressor_version" datasets PyYAML
+python -m uv pip check --python "$compressor_python"
+"$compressor_python" -m quantserve.gpu.quantize validate --config configs/gptq.yaml
+```
+
+Run `colab/02_quantize.ipynb` or use the following commands from the same
+checkout. Use the same GPU type and vLLM release as the FP16 run when you
+intend to compare the two variants. Change the serving environment path
+below if your FP16 environment lives elsewhere.
+
+```bash
+run_dir="/content/drive/MyDrive/quantserve/gptq/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+"$compressor_python" -m quantserve.gpu.quantize build --run-dir "$run_dir"
+serving_env=/content/quantserve-uv-venv
+PATH="$serving_env/bin:$PATH" "$serving_env/bin/python" \
+  -m quantserve.gpu.quantize smoke --run-dir "$run_dir"
+```
+
+The build stores the compressed checkpoint and `quantization.json` in
+`checkpoint/`. The manifest records the exact checkpoint path, calibration
+indices, package versions, and byte totals for weights and checkpoint files.
+These are on-disk sizes. The smoke command loads that directory in vLLM
+and checks for a valid generated response through `/v1/chat/completions`.
+A passing reload writes `vllm-smoke.json` after vLLM stops. Keep the
+checkpoint, manifests, and smoke output on Drive.
+
+Use one Colab runtime per run directory. To pick up a saved checkpoint or
+restart an interrupted build with the same config, repeat the build with
+`--resume`. A build interrupted before the checkpoint finished restarts
+calibration. Completed outputs are protected from overwrite. If T4 runs out
+of memory, stop other GPU jobs and record the error. Try A100 or use a
+separate run directory with a reduced calibration context or sample count,
+and record the altered settings. The compressor version and GPU reload
+remain candidates until the Colab build and smoke pass.
