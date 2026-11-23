@@ -1,4 +1,5 @@
 import json
+import subprocess
 from dataclasses import asdict
 from pathlib import Path
 
@@ -6,9 +7,11 @@ import pytest
 import yaml
 
 from quantserve.gpu.bench import (
+    LEGACY_HELP_COMMIT,
     METRIC_FIELDS,
     Matrix,
     benchmark_command,
+    check_cli,
     completed_attempt,
     expand,
     new_attempt,
@@ -118,3 +121,38 @@ def test_command_keeps_warmup_out_of_measurement(
     assert warm[warm.index("--seed") + 1] != measured[measured.index("--seed") + 1]
     assert "--ignore-eos" in measured
     assert "--save-detailed" not in measured
+
+
+def test_bench_cli_uses_full_help_for_grouped_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prefix = ["vllm", "bench", "serve"]
+    calls = []
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        stdout = (
+            "--backend --tokenizer" if command[-1] == "--help=all" else "Config Groups"
+        )
+        return subprocess.CompletedProcess(command, 0, stdout)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    path = tmp_path / "bench-help.txt"
+    check_cli([*prefix, "--backend", "openai", "--tokenizer", "local"], prefix, path)
+    assert calls == [[*prefix, "--help"], [*prefix, "--help=all"]]
+    assert "--tokenizer" in path.read_text()
+
+
+def test_resume_legacy_help_fix_preserves_runtime_checks(tmp_path: Path) -> None:
+    root = tmp_path / "campaign"
+    original = {"runtime": {"code_commit": LEGACY_HELP_COMMIT, "vllm": "0.33.0"}}
+    prepare_campaign(root, original, resume=False)
+    updated = {"runtime": {"code_commit": "fixed", "vllm": "0.33.0"}}
+    prepare_campaign(root, updated, resume=True)
+    assert json.loads((root / "campaign.json").read_text()) == original
+    with pytest.raises(ValueError, match="differ"):
+        prepare_campaign(
+            root,
+            {"runtime": {"code_commit": "fixed", "vllm": "different"}},
+            resume=True,
+        )

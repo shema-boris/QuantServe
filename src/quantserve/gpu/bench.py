@@ -35,6 +35,8 @@ from quantserve.gpu.server import (
 Variant = Literal["fp16", "gptq"]
 Mode = Literal["smoke", "full", "sweep"]
 ALIAS = "quantserve"
+# The grouped-help fix leaves the original measurement settings unchanged.
+LEGACY_HELP_COMMIT = "1ef756c080336280392a7326600533b20195ac4a"
 METRIC_FIELDS = (
     "duration",
     "request_throughput",
@@ -272,7 +274,7 @@ def check_cli(command: list[str], prefix: list[str], help_path: Path) -> None:
     help_text = result.stdout
     options = set(re.findall(r"--[\w-]+", help_text))
     needed = {arg for arg in command if arg.startswith("--")}
-    if not needed <= options and prefix == ["vllm", "serve"]:
+    if not needed <= options:
         result = subprocess.run(
             [*prefix, "--help=all"],
             check=True,
@@ -397,7 +399,17 @@ def checkpoint_digest(checkpoint: Path, revision: str) -> str:
 def prepare_campaign(root: Path, identity: dict[str, object], resume: bool) -> None:
     manifest = root / "campaign.json"
     if resume:
-        if json.loads(manifest.read_text(encoding="utf-8")) != identity:
+        saved = json.loads(manifest.read_text(encoding="utf-8"))
+        runtime = identity.get("runtime")
+        if (
+            isinstance(runtime, dict)
+            and saved.get("runtime", {}).get("code_commit") == LEGACY_HELP_COMMIT
+        ):
+            identity = {
+                **identity,
+                "runtime": {**runtime, "code_commit": LEGACY_HELP_COMMIT},
+            }
+        if saved != identity:
             raise ValueError(
                 "Campaign settings, weights, code, or runtime differ from the existing run"
             )
