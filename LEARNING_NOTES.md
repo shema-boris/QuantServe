@@ -1,6 +1,6 @@
 # QuantServe learning notes
 
-These notes walk through Steps 00–09. Read them in order to see how an empty
+These notes walk through Steps 00–10. Read them in order to see how an empty
 checkout became a working inference service and a controlled GPU experiment.
 The [README](README.md) contains operating commands. The
 [implementation plan](IMPLEMENTATION_PLAN.md) defines what each step must prove.
@@ -328,3 +328,22 @@ flight. Grafana returned values for all five panels through its data source
 API. During a controlled llama.cpp outage, the scrape target remained UP
 while the readiness gauge fell to zero. Restoring the model made the
 gateway ready again.
+
+## Step 10 — Run regression checks automatically
+
+**What we built.** [GitHub Actions](.github/workflows/ci.yml) runs the same
+checks when code is proposed in a pull request or pushed to `main`. One
+job checks Python and runs tests. A second job validates deployment files,
+builds the gateway container, and starts it briefly to check its health.
+
+**Why.** CI means continuous integration. It gives changes a repeatable
+check before we rely on them. An HTTP stub gives the gateway predictable
+responses and can simulate a timeout or upstream error. That makes failure
+tests fast. The CI container starts without model weights and should
+report that it is healthy but unready. The real CPU smoke test still runs
+locally because it checks the actual model, network, and deployment.
+
+The workflow uses read-only repository access. It caches pip downloads,
+builds the gateway image on the runner, and leaves the raw experiment
+results on Drive. Notebook outputs are cleared so a Git checkout stores
+the cells without embedding results or logs.

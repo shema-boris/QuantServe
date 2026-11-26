@@ -437,3 +437,31 @@ gateway Service sends inference traffic to ready Pods. Grafana is configured
 for local anonymous read-only viewing. Keep its port-forward or Compose port
 bound to loopback. Dashboard definitions and scrape configuration are
 versioned. Time series in this local kind setup are ephemeral.
+
+## Continuous integration and local CPU verification
+
+[GitHub Actions](.github/workflows/ci.yml) runs on pull requests and pushes
+to `main`. The Python job installs the package on Python 3.11, checks
+resolved dependencies, runs Ruff, and runs pytest. Gateway integration
+tests use an HTTP stub to cover generation and failure paths. The deployment
+job validates Compose, Kubernetes, Prometheus, and dashboard JSON. It also
+builds the gateway image and verifies that the container is healthy while
+its unconfigured backend keeps it unready.
+
+For the same Python checks in WSL:
+
+```bash
+source .venv/bin/activate
+python -m pip install -e '.[dev,report]'
+python -m pip check
+python -m ruff check .
+python -m pytest -q
+```
+
+To verify real generation, use the existing
+[CPU Compose runbook](#run-cpu-inference-with-docker-compose) or the
+[kind runbook](#run-cpu-inference-in-kind). Download the GGUF in WSL and run
+`python scripts/smoke_test.py --url http://127.0.0.1:8000` against your
+running deployment. CI verifies the code and image with small test
+fixtures. The local smoke test verifies that the real CPU model generates
+text through the gateway. The workflow builds the image on the runner.
