@@ -120,3 +120,27 @@ def test_accuracy_reports_percentage_points_and_checks_counts(tmp_path: Path) ->
     save(result, broken)
     with pytest.raises(ValueError, match="counts"):
         accuracy_row(tmp_path)
+
+
+def test_plots_ignore_colab_inline_backend(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    pytest.importorskip("matplotlib")
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from pathlib import Path; from quantserve.gpu.analyze import plots; "
+                "import sys; plots(Path(sys.argv[1]), [], "
+                "dict(fp16_accuracy_percent=80, gptq_accuracy_percent=70, gpu='T4', "
+                "sample_count=10, population=20))"
+            ),
+            str(tmp_path),
+        ],
+        env={**os.environ, "MPLBACKEND": "module://matplotlib_inline.backend_inline"},
+        check=True,
+    )
+    assert (tmp_path / "arc-easy.png").stat().st_size > 0

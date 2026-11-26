@@ -254,6 +254,14 @@ are sorted. The range shows variation across those runs. A drop from 80%
 accuracy to 78% would be a change of minus 2 percentage points. Those
 numbers illustrate the calculation.
 
-**Verification.** Local tests use synthetic data to check the math and
-GPU separation. The real ARC-Easy outcome and charts are TBD until the
-two Colab evaluations and report generation are verified.
+**What went wrong.** Colab passed its notebook plotting backend to the
+report subprocess. Matplotlib rejected it during import. We selected Agg,
+which writes PNG files without a display, and reran the report using the
+evaluation files already saved on Drive. The analyzer now sets this backend
+before importing Matplotlib.
+
+**Verification.** The Tesla T4 run scored all 2,376 ARC-Easy v1.0 test questions
+with zero worked examples. FP16 scored 76.73% and GPTQ scored 73.40%, a
+difference of −3.32 percentage points (GPTQ minus FP16, calculated before
+rounding). The report generated `arc-easy.csv`, `arc-easy.png`,
+`benchmark-summary.csv`, and `t4-performance.png` from saved results.

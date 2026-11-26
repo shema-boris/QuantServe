@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import math
+import os
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
@@ -164,6 +165,8 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 
 def plots(output: Path, rows: list[dict], accuracy: dict) -> None:
+    # Matplotlib reads MPLBACKEND when imported, including in Colab subprocesses.
+    os.environ["MPLBACKEND"] = "Agg"
     import matplotlib
 
     matplotlib.use("Agg")
