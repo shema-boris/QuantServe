@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quantserve-llama-cpp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: quantserve-llama-cpp
+  template:
+    metadata:
+      labels:
+        app: quantserve-llama-cpp
+    spec:
+      containers:
+        - name: llama-cpp
+          image: ghcr.io/ggml-org/llama.cpp:server@sha256:c2cf6c72d913b6c89a5f0929f2a866e6161e09e7dc187e0f3b0f21e923e26db3
+          ports:
+            - name: http
+              containerPort: 8080
+          args:
+            - --model
+            - /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+            - --alias
+            - qwen2.5-0.5b-instruct-q4_k_m
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "8080"
+            - --threads
+            - "2"
+            - --ctx-size
+            - "2048"
+            - --parallel
+            - "1"
+            - --n-gpu-layers
+            - "0"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 768Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 48
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: model
+              mountPath: /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+              readOnly: true
+      volumes:
+        - name: model
+          hostPath:
+            path: /quantserve-models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+            type: File

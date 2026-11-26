@@ -139,7 +139,7 @@ python scripts/smoke_test.py --url http://127.0.0.1:8000
 kubectl logs deployment/quantserve-gateway --tail=100
 Reliability tests: delete a gateway pod and measure replacement; deliberately make backend unavailable and verify gateway readiness/error behavior; test rollout (with conservative resource settings). Avoid claiming zero downtime without proving it. Never mount models from a Windows /mnt/c path when the WSL repository is in ~/.
 
-Gate 08: [ ] Both Pods are real and ready; generated text returned through Kubernetes Service; gateway pod replacement and backend unavailability demonstrated.
+Gate 08: [x] Both Pods are real and ready; generated text returned through Kubernetes Service; gateway pod replacement and backend unavailability demonstrated.
 Step 09 — Metrics, Prometheus, Grafana
 Ask Codex:
 Implement Step 09 only. Finalize low-cardinality Prometheus metrics in FastAPI: request count by method/route/status, duration histogram with useful bucket boundaries for CPU inference, in-flight requests, backend failures and timeouts. Exclude raw prompts, per-request IDs and response bodies from labels/logs. Supply a working Prometheus scrape configuration and provisioned Grafana datasource/dashboard. First make observability work with Docker Compose, then bring the monitoring stack into kind (or document an explicitly connected Compose monitoring plane if there is a substantive reason). Dashboard: request rate, P50/P95 gateway latency derived from histogram buckets, 5xx fraction, backend readiness and in-flight requests. Run load and show real changing metrics; no illustrative values in final report. Store dashboard JSON and provisioning files in git.

@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quantserve-gateway
+data:
+  BACKEND_BASE_URL: http://quantserve-llama-cpp:8080
+  BACKEND_MODEL: qwen2.5-0.5b-instruct-q4_k_m
+  BACKEND_READ_TIMEOUT: "120"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quantserve-llama-cpp
+spec:
+  selector:
+    app: quantserve-llama-cpp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quantserve-gateway
+spec:
+  selector:
+    app: quantserve-gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

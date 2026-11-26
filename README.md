@@ -299,3 +299,83 @@ of within-pair differences. Throughput ratios are GPTQ divided by FP16.
 Accuracy difference is GPTQ minus FP16 in percentage points. Plot bands
 show the observed range across repeats. The CSV reports the number of
 matched repeats and whether the output token budget was met.
+
+## Run CPU inference in kind
+
+Use Docker Desktop with WSL integration, kind v0.33.0, and a kubectl client
+compatible with the pinned Kubernetes 1.34 node image. Install kind for your
+WSL architecture using its [installation guide](https://kind.sigs.k8s.io/docs/user/quick-start/#installation).
+Start with one gateway Pod and one model Pod. Allocate enough Docker memory
+for the control plane and the model.
+
+From the WSL checkout, activate the project environment and download the CPU
+model if needed. The deployment script resolves the absolute Linux model
+path, checks that the kind node can read the same file, builds and loads the
+gateway image, and waits for both Deployments to become ready. Set
+`QUANTSERVE_MODELS_DIR` to use another existing Linux model directory.
+
+```bash
+source .venv/bin/activate
+python scripts/download_cpu_model.py
+./scripts/deploy-local.sh
+export KUBECONFIG="$PWD/logs/kind-kubeconfig"
+kubectl get pods,services
+kubectl port-forward service/quantserve-gateway 8000:8000
+```
+
+In a second terminal in the same checkout:
+
+```bash
+.venv/bin/python scripts/smoke_test.py --url http://127.0.0.1:8000
+kubectl --kubeconfig logs/kind-kubeconfig logs deployment/quantserve-llama-cpp --tail=50
+```
+
+Use the dedicated kubeconfig for all commands below. If port 8000 is already
+in use, use `8002:8000` in the port-forward and pass port 8002 to the smoke test.
+
+### Verify recovery
+
+Stop the port-forward before replacing Pods. Deleting the gateway Pod
+lets its Deployment create a replacement. Compare Pod names and measure
+the time until the new Pod is ready. A single gateway replica can incur
+downtime during this test and during a rollout.
+
+```bash
+export KUBECONFIG="$PWD/logs/kind-kubeconfig"
+old_pod="$(kubectl get pods -l app=quantserve-gateway -o jsonpath='{.items[0].metadata.name}')"
+time (
+  kubectl delete pod "$old_pod" --wait=false &&
+  kubectl wait --for=delete "pod/$old_pod" --timeout=120s &&
+  kubectl wait --for=condition=Ready pod -l app=quantserve-gateway --timeout=180s
+)
+kubectl get pods -l app=quantserve-gateway
+kubectl rollout restart deployment/quantserve-gateway
+kubectl rollout status deployment/quantserve-gateway --timeout=180s
+```
+
+Scale the model Deployment to zero to demonstrate the difference between
+gateway liveness and backend readiness. Query the gateway Pod directly
+while it is unready. Once the model is restored, forward the Service again
+and rerun the smoke test.
+
+```bash
+kubectl scale deployment/quantserve-llama-cpp --replicas=0
+kubectl rollout status deployment/quantserve-llama-cpp --timeout=120s
+kubectl wait --for=condition=Ready=false pod -l app=quantserve-gateway --timeout=90s
+kubectl exec deployment/quantserve-gateway -- python -c '
+import httpx
+with httpx.Client(base_url="http://127.0.0.1:8000") as client:
+    print(client.get("/healthz").status_code)
+    print(client.get("/readyz").status_code)
+    print(client.post("/v1/generate", json={"prompt": "hello"}).status_code)
+'
+# Expected in order during the outage: 200, 503, 502.
+kubectl scale deployment/quantserve-llama-cpp --replicas=1
+kubectl rollout status deployment/quantserve-llama-cpp --timeout=360s
+kubectl wait --for=condition=Ready pod -l app=quantserve-gateway --timeout=180s
+```
+
+If rollout fails, inspect `kubectl get pods`, `kubectl describe pod <pod-name>`,
+and `kubectl logs deployment/quantserve-llama-cpp`. If the selected model
+directory changes, recreate the cluster to update its Docker bind mount.
+Remove the dedicated cluster when finished with `kind delete cluster --name quantserve`.

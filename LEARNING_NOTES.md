@@ -1,6 +1,6 @@
 # QuantServe learning notes
 
-These notes walk through Steps 00–07. Read them in order to see how an empty
+These notes walk through Steps 00–08. Read them in order to see how an empty
 checkout became a working inference service and a controlled GPU experiment.
 The [README](README.md) contains operating commands. The
 [implementation plan](IMPLEMENTATION_PLAN.md) defines what each step must prove.
@@ -265,3 +265,35 @@ with zero worked examples. FP16 scored 76.73% and GPTQ scored 73.40%, a
 difference of −3.32 percentage points (GPTQ minus FP16, calculated before
 rounding). The report generated `arc-easy.csv`, `arc-easy.png`,
 `benchmark-summary.csv`, and `t4-performance.png` from saved results.
+
+## Step 08 — Run the CPU service in Kubernetes
+
+**What we built.** [kind](https://kind.sigs.k8s.io/) runs a small Kubernetes
+cluster inside Docker. Our cluster has one node. A Pod is the running unit
+for a container. We created one Pod for the FastAPI gateway and one for
+llama.cpp. A Deployment keeps the requested number of Pods running.
+A Service gives clients a stable address even when a Pod is replaced.
+The gateway reaches the model server by its Service name, and a local
+port-forward lets us call the gateway from WSL.
+
+**Why.** The [kind template](infra/kind/cluster-template.yaml) mounts the WSL
+model directory into the Docker node. The
+[model Deployment](infra/k8s/llama-cpp.yaml) mounts the GGUF file from that
+node into the Pod. Both mounts are read-only. This keeps the weights in
+one place and lets the same image run with a separately supplied model.
+The [deployment script](scripts/deploy-local.sh) checks the model path and
+its checksum before loading the gateway image into kind.
+
+Kubernetes uses a startup probe to give llama.cpp time to load. A liveness
+probe checks whether the gateway process is healthy. A readiness probe
+checks whether the configured model can serve requests. The gateway can
+stay healthy during a model outage and become ready again when the model
+returns. We kept one replica of each service to limit laptop resource use.
+
+**Verification.** Both Pods became ready and the CPU model generated text
+through the gateway Service. After deleting the gateway Pod, a replacement
+became ready in 12 seconds in this test. A separate rollout restart passed.
+With the model scaled to zero, the gateway returned 200 for health, 503 for
+readiness, and 502 for generation. Restoring the model made the gateway
+ready again. The [kind runbook](README.md#run-cpu-inference-in-kind) has
+the commands to reproduce the deployment and recovery checks.
