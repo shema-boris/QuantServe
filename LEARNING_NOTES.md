@@ -1,6 +1,6 @@
 # QuantServe learning notes
 
-These notes walk through Steps 00–08. Read them in order to see how an empty
+These notes walk through Steps 00–09. Read them in order to see how an empty
 checkout became a working inference service and a controlled GPU experiment.
 The [README](README.md) contains operating commands. The
 [implementation plan](IMPLEMENTATION_PLAN.md) defines what each step must prove.
@@ -297,3 +297,34 @@ With the model scaled to zero, the gateway returned 200 for health, 503 for
 readiness, and 502 for generation. Restoring the model made the gateway
 ready again. The [kind runbook](README.md#run-cpu-inference-in-kind) has
 the commands to reproduce the deployment and recovery checks.
+
+## Step 09 — Watch the gateway with Prometheus and Grafana
+
+**What we built.** The gateway exposes counters, a latency histogram, and
+gauges at `/metrics`. Prometheus visits that endpoint every five seconds
+and stores samples. Grafana queries Prometheus and draws the
+[dashboard](infra/grafana/definitions/quantserve.json). Compose and kind
+share the same scrape and provisioning files.
+
+**Why.** A counter tracks a total that rises until the process restarts.
+Prometheus uses changes in request counts to estimate request rate and
+the fraction of server errors. A histogram counts requests in timing
+buckets. Grafana estimates P50 and P95 latency from those buckets.
+A gauge can rise or fall, so it fits the number of requests in flight
+and backend readiness. The gateway's bounded scrape-time probe lets
+readiness change even when nobody is sending generation requests.
+
+Metric labels use the method, the route template, and the HTTP status.
+These have few possible values, which limits the number of time series.
+Each prompt and request ID is unique and would create too many series.
+The kind metrics Service keeps scraping a running gateway during a model
+outage, including when that gateway is excluded from inference traffic.
+
+**Verification.** In Compose, eight successful generation requests took
+the Prometheus counter from 0 to 8. It sampled up to four requests in flight.
+Grafana returned data for all five panel queries from that run.
+The kind run also recorded eight successful requests and sampled four in
+flight. Grafana returned values for all five panels through its data source
+API. During a controlled llama.cpp outage, the scrape target remained UP
+while the readiness gauge fell to zero. Restoring the model made the
+gateway ready again.

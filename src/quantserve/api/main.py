@@ -1,4 +1,5 @@
 import logging
+from asyncio import timeout
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from time import perf_counter
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request_id = uuid4().hex
         started = perf_counter()
         status = 500
+        metrics.in_flight.inc()
         try:
             response = await call_next(request)
             status = response.status_code
@@ -68,7 +70,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return response
         finally:
             elapsed = perf_counter() - started
-            metrics.requests.labels(status=str(status)).inc()
+            metrics.in_flight.dec()
+            metrics.requests.labels(
+                method="POST", route="/v1/generate", status=str(status)
+            ).inc()
             metrics.duration.observe(elapsed)
             logger.info(
                 "generate request_id=%s status=%d duration_seconds=%.3f",
@@ -81,16 +86,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    async def backend_is_ready(request: Request) -> bool:
+        ready = await request.app.state.backend.ready(
+            request.app.state.readiness_timeout
+        )
+        metrics.backend_ready.set(int(ready))
+        return ready
+
     @app.get("/readyz")
     async def readiness(request: Request) -> dict[str, str]:
-        if not await request.app.state.backend.ready(
-            request.app.state.readiness_timeout
-        ):
+        if not await backend_is_ready(request):
             raise HTTPException(503, "Backend is not ready")
         return {"status": "ready"}
 
     @app.get("/metrics", include_in_schema=False)
-    async def prometheus_metrics() -> Response:
+    async def prometheus_metrics(request: Request) -> Response:
+        try:
+            async with timeout(2):
+                await backend_is_ready(request)
+        except TimeoutError:
+            metrics.backend_ready.set(0)
         return Response(
             generate_latest(metrics.registry),
             headers={"Content-Type": CONTENT_TYPE_LATEST},
@@ -101,8 +116,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             return await request.app.state.backend.generate(payload)
         except BackendTimeout:
+            metrics.backend_failures.inc()
+            metrics.backend_timeouts.inc()
             raise HTTPException(504, "Backend request timed out") from None
         except BackendError:
+            metrics.backend_failures.inc()
             raise HTTPException(502, "Backend request failed") from None
 
     return app

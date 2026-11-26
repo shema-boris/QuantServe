@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncIterator
 
@@ -99,6 +100,11 @@ async def test_backend_failure(
     response = await client.post("/v1/generate", json={"prompt": "hello"})
     assert response.status_code == status
     assert "private" not in response.text
+    respx.get(MODELS).respond(503)
+    metrics = (await client.get("/metrics")).text
+    assert "quantserve_backend_failures_total 1.0" in metrics
+    assert f"quantserve_backend_timeouts_total {float(status == 504)}" in metrics
+    assert "quantserve_backend_ready 0.0" in metrics
 
 
 @pytest.mark.asyncio
@@ -123,5 +129,46 @@ async def test_readiness_and_metrics(client: httpx.AsyncClient) -> None:
         metrics = await client.get("/metrics")
         assert metrics.status_code == 200
         assert metrics.headers["content-type"].startswith("text/plain")
-        assert 'quantserve_generate_requests_total{status="200"} 1.0' in metrics.text
+        assert (
+            'quantserve_generate_requests_total{method="POST",route="/v1/generate",status="200"} 1.0'
+            in metrics.text
+        )
+        assert "quantserve_backend_ready 1.0" in metrics.text
         assert "quantserve_generate_duration_seconds_count 1.0" in metrics.text
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_in_flight_drops_when_generation_finishes(
+    client: httpx.AsyncClient,
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def respond(_request: httpx.Request) -> httpx.Response:
+        started.set()
+        await release.wait()
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "choices": [{"message": {"content": "hello"}}],
+            },
+        )
+
+    respx.post(CHAT).mock(side_effect=respond)
+    respx.get(MODELS).respond(json={"data": [{"id": "test-model"}]})
+    async with asyncio.TaskGroup() as group:
+        request = group.create_task(
+            client.post("/v1/generate", json={"prompt": "hello"})
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            assert (
+                "quantserve_generate_in_flight 1.0"
+                in (await client.get("/metrics")).text
+            )
+        finally:
+            release.set()
+    assert request.result().status_code == 200
+    assert "quantserve_generate_in_flight 0.0" in (await client.get("/metrics")).text

@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+scrape_configs:
+  - job_name: quantserve-gateway
+    static_configs:
+      - targets: ["quantserve-gateway-metrics:8000"]

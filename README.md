@@ -379,3 +379,61 @@ If rollout fails, inspect `kubectl get pods`, `kubectl describe pod <pod-name>`,
 and `kubectl logs deployment/quantserve-llama-cpp`. If the selected model
 directory changes, recreate the cluster to update its Docker bind mount.
 Remove the dedicated cluster when finished with `kind delete cluster --name quantserve`.
+
+## Observe CPU inference with Prometheus and Grafana
+
+Add the monitoring overlay to the CPU Compose stack. Use the CPU model
+setup documented above. If port 8000 is occupied, export
+`QUANTSERVE_GATEWAY_PORT=18000` before starting Compose.
+
+```bash
+docker compose -f docker/compose.yaml -f docker/compose.monitoring.yaml up --build -d --wait
+curl -fsS http://127.0.0.1:9090/api/v1/targets
+```
+
+Open the [QuantServe dashboard](http://127.0.0.1:3000/d/quantserve) and select
+the last 5 minutes. Grafana reads the provisioned Prometheus data source.
+Generate real traffic from WSL and inspect the dashboard while it runs.
+
+```bash
+seq 8 | xargs -P 4 -I '{}' curl -fsS -o /dev/null \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Write ten short facts about CPU caches. Test request {}.","max_tokens":64}' \
+  "http://127.0.0.1:${QUANTSERVE_GATEWAY_PORT:-8000}/v1/generate"
+curl -fsS "http://127.0.0.1:${QUANTSERVE_GATEWAY_PORT:-8000}/metrics"
+```
+
+The dashboard shows generation requests per second, P50/P95 latency estimates
+from histogram buckets, the fraction of generation responses with a 5xx status,
+backend readiness, and in-flight generation requests. Request rate and latency
+need a few scrapes and recent generation traffic. The readiness gauge is
+refreshed by a bounded probe during each scrape. Backend failures include
+timeouts, and the timeout counter measures that subset separately.
+
+To switch to kind, stop the Compose stack to free the local ports. Rebuild
+the gateway in kind to pick up the instrumentation, then apply monitoring.
+
+```bash
+docker compose -f docker/compose.yaml -f docker/compose.monitoring.yaml down
+./scripts/deploy-local.sh
+./scripts/deploy-monitoring.sh
+export KUBECONFIG="$PWD/logs/kind-kubeconfig"
+kubectl get pods,services
+```
+
+Run these port-forwards in separate terminals with that same kubeconfig,
+then use the load and dashboard commands above. Unset
+`QUANTSERVE_GATEWAY_PORT` if you overrode it for Compose.
+
+```bash
+kubectl port-forward service/quantserve-gateway 8000:8000
+kubectl port-forward service/prometheus 9090:9090
+kubectl port-forward service/grafana 3000:3000
+```
+
+In kind, the internal metrics Service includes unready gateway Pods so a
+scrape can report backend readiness as zero during an outage. The normal
+gateway Service sends inference traffic to ready Pods. Grafana is configured
+for local anonymous read-only viewing. Keep its port-forward or Compose port
+bound to loopback. Dashboard definitions and scrape configuration are
+versioned. Time series in this local kind setup are ephemeral.

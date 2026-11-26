@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: quantserve-gateway-metrics
+spec:
+  publishNotReadyAddresses: true
+  selector:
+    app: quantserve-gateway
+  ports:
+    - port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector:
+    app: quantserve-prometheus
+  ports:
+    - port: 9090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quantserve-prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: quantserve-prometheus
+  template:
+    metadata:
+      labels:
+        app: quantserve-prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.16.0
+          args: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=24h]
+          ports:
+            - name: http
+              containerPort: 9090
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: quantserve-prometheus
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector:
+    app: quantserve-grafana
+  ports:
+    - port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quantserve-grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: quantserve-grafana
+  template:
+    metadata:
+      labels:
+        app: quantserve-grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.3.2
+          env:
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+            - name: GF_AUTH_BASIC_ENABLED
+              value: "false"
+            - name: GF_AUTH_DISABLE_LOGIN_FORM
+              value: "true"
+            - name: GF_AUTH_DISABLE_SIGNOUT_MENU
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 3000
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+          volumeMounts:
+            - name: configuration
+              mountPath: /etc/grafana/provisioning/datasources/prometheus.yaml
+              subPath: prometheus.yaml
+              readOnly: true
+            - name: configuration
+              mountPath: /etc/grafana/provisioning/dashboards/provider.yaml
+              subPath: provider.yaml
+              readOnly: true
+            - name: configuration
+              mountPath: /var/lib/grafana/dashboards/quantserve.json
+              subPath: quantserve.json
+              readOnly: true
+      volumes:
+        - name: configuration
+          configMap:
+            name: quantserve-grafana
+            items:
+              - {key: prometheus.yaml, path: prometheus.yaml}
+              - {key: provider.yaml, path: provider.yaml}
+              - {key: quantserve.json, path: quantserve.json}
