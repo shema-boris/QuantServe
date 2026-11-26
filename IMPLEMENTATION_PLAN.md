@@ -120,7 +120,7 @@ Measure: throughput (requests/s, output tokens/s), TTFT, TPOT, P50/P95 latency, 
 Example results location:
 results/t4/gptq/in128_out128/c4/repeat02_20261121T230000Z/benchmark.json + metadata.json + logs. Save to Drive after every successful run.
 
-Gate 06: [ ] Paired FP16/GPTQ workloads on same Colab GPU; metrics and metadata saved without overwrites; at least three repeats of selected configurations; scripts resume successfully after simulated interruption.
+Gate 06: [x] Paired FP16/GPTQ workloads on same Colab GPU; metrics and metadata saved without overwrites; at least three repeats of selected configurations; scripts resume successfully after simulated interruption.
 Step 07 — Accuracy evaluation and statistical reporting
 Ask Codex:
 Implement Step 07 only. Add src/quantserve/gpu/accuracy.py to run lm-evaluation-harness on FP16 and custom GPTQ variants using a backend that provides the required log-likelihood scoring (not just chat completion). Primary metric ARC-Easy accuracy (report task version, few-shot configuration, aggregation type); optional WikiText perplexity, clearly labeled as a different quality metric. For iteration allow a fixed-seed development subset, but final analysis must disclose subset size and sampling. Make evaluation settings identical across model variants. Save unedited raw outputs and metadata. Add analyze.py to generate CSV and plots with median, dispersion/ranges, throughput comparisons and accuracy difference in percentage points; separate GPU types. Unit-test analysis with small synthetic fixtures, not fabricated empirical results. No GSM8K required for MVP.

@@ -262,3 +262,40 @@ The comparison alternates request order and records client-side end-to-end
 latencies and output token counts through each non-streaming route. It
 uses the same chat prompt and decoding settings for both paths. Stop both
 services after collecting results.
+
+## ARC-Easy evaluation and statistical reporting
+
+On Colab, use the verified T4 serving environment and stop any existing GPU
+server. Use an exact candidate version of lm-eval and constrain vLLM to the
+version used for benchmarking. Verify that package installation preserves the
+benchmark's serving stack. See the [harness CLI guide](https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md).
+
+```bash
+cd /content/quantserve
+serving_env=/content/quantserve-uv-venv
+export PATH="$serving_env/bin:$PATH" PYTHONPATH="$PWD/src"
+read -r -p 'Exact candidate lm-eval version: ' eval_version
+/usr/bin/python3 -m uv pip install --python "$serving_env/bin/python" "lm-eval==$eval_version" "vllm==0.33.0" matplotlib
+python -m lm_eval run --help
+checkpoint=/content/drive/MyDrive/quantserve/gptq/YOUR_GPTQ_RUN_ID/checkpoint
+campaign=/content/drive/MyDrive/quantserve/benchmarks/qwen-paired-01
+evaluation=/content/drive/MyDrive/quantserve/evaluation/t4-arc-easy-01
+python -m quantserve.gpu.accuracy --checkpoint "$checkpoint" --output "$evaluation"
+python -m quantserve.gpu.analyze --campaign "$campaign" --accuracy "$evaluation" \
+  --output "${evaluation}-report"
+```
+
+ARC-Easy scores the choices using conditional log-likelihood. Both variants
+use the same tokenizer, held-out test questions, and zero worked examples
+before each question. The primary score is the mean fraction correct.
+Use `--subset 32` and a different output directory for a development run.
+The seeded subset is sampled uniformly without replacement. Use the full
+test split for final reporting. The CLI keeps unedited harness outputs and
+per-question logs on Drive.
+
+The analyzer matches model variants by GPU type, workload, repetition
+and seed. It writes medians, observed minimum and maximum, and the median
+of within-pair differences. Throughput ratios are GPTQ divided by FP16.
+Accuracy difference is GPTQ minus FP16 in percentage points. Plot bands
+show the observed range across repeats. The CSV reports the number of
+matched repeats and whether the output token budget was met.

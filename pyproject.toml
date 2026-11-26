@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 cpu = ["huggingface-hub"]
+report = ["matplotlib"]
 dev = [
     "pyyaml",
     "pytest",
